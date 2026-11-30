@@ -12,6 +12,11 @@ struct timespec {
 };
 #endif
 
+struct __kernel_timespec {
+	__s64 tv_sec;
+	__s64 tv_nsec;
+};
+
 struct timeval {
 	__kernel_time_t		tv_sec;		/* seconds */
 	__kernel_suseconds_t	tv_usec;	/* microseconds */

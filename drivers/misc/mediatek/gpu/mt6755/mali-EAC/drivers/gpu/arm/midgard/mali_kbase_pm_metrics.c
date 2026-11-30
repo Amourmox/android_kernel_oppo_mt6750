@@ -935,57 +935,6 @@ KBASE_EXPORT_TEST_API(kbasep_get_cl_js1_utilization)
 
 //extern unsigned int (*mtk_get_gpu_loading_fp)(void) = kbasep_get_gl_utilization;
 
-static unsigned int _mtk_gpu_dvfs_index_to_frequency(int iFreq)
-{
-    unsigned int iCurrentFreqCount;
-    iCurrentFreqCount =mt_gpufreq_get_dvfs_table_num();
-    if(iCurrentFreqCount == 8) // MT6755
-    {
-        switch(iFreq)
-        {
-            case 0:
-                return 728000;
-            case 1:
-                return 650000;
-            case 2:
-                return 598000;
-            case 3:
-                return 520000;
-            case 4:
-                return 468000;
-            case 5:
-                return 429000;
-            case 6:
-                return 390000;
-            case 7:
-                return 351000;
-            default:
-                return 351000;
-        }
-    }else if(iCurrentFreqCount == 6) // MT6755M
-    {
-        switch(iFreq)
-        {
-            case 0:
-                return 546000;
-            case 1:
-                return 520000;
-            case 2:
-                return 468000;
-            case 3:
-                return 429000;
-            case 4:
-                return 390000;
-            case 5:
-                return 351000;
-            default:
-                return 351000;
-        }
-    }
-    return 351000;
-        
-}
-
 ///=====================================================================================
 ///  The below function is added by Mediatek
 ///  In order to provide the debug sysfs command for change parameter dynamiically
@@ -1024,15 +973,12 @@ static const struct file_operations kbasep_gpu_memory_usage_debugfs_open = {
 static int proc_gpu_utilization_show(struct seq_file *m, void *v)
 {
     unsigned long gl, cl0, cl1;
-    unsigned int iCurrentFreq;
 
-    iCurrentFreq = mt_gpufreq_get_cur_freq_index();
-    
     gl  = kbasep_get_gl_utilization();
     cl0 = kbasep_get_cl_js0_utilization();
     cl1 = kbasep_get_cl_js1_utilization();
 
-    seq_printf(m, "gpu/cljs0/cljs1=%lu/%lu/%lu, frequency=%d(kHz)\n", gl, cl0, cl1, _mtk_gpu_dvfs_index_to_frequency(iCurrentFreq));
+    seq_printf(m, "gpu/cljs0/cljs1=%lu/%lu/%lu, frequency=%u(kHz)\n", gl, cl0, cl1, mt_gpufreq_get_cur_freq());
 
     return 0;
 }
@@ -1077,11 +1023,7 @@ static const struct file_operations kbasep_gpu_powermeter_debugfs_fops = {
 static int proc_gpu_frequency_show(struct seq_file *m, void *v)
 {
 
-    unsigned int iCurrentFreq;
-
-    iCurrentFreq = mt_gpufreq_get_cur_freq_index();
-
-    seq_printf(m, "GPU Frequency: %u(kHz)\n", _mtk_gpu_dvfs_index_to_frequency(iCurrentFreq));
+    seq_printf(m, "GPU Frequency: %u(kHz)\n", mt_gpufreq_get_cur_freq());
 
     return 0;
 }

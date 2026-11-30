@@ -808,6 +808,8 @@ config NUMA_BALANCING
 menuconfig CGROUPS
 	boolean "Control Group support"
 	depends on EVENTFD
+	select KERNFS
+	select PERCPU_RWSEM
 	help
 	  This option adds support for grouping sets of processes together, for
 	  use with process control subsystems such as Cpusets, CFS, memory
@@ -1218,6 +1220,12 @@ config CC_OPTIMIZE_FOR_SIZE
 	  resulting in a smaller kernel.
 
 	  If unsure, say N.
+
+config BPF_SYSCALL
+	bool "Enable the bpf() system call"
+	depends on NET
+	help
+	  Enable privileged BPF map and program operations.
 
 config SYSCTL
 	bool

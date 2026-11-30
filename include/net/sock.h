@@ -316,6 +316,10 @@ struct sock {
 #define sk_cmdline			__sk_common.skc_cmdline
 #endif /* VENDOR_EDIT */
 	socket_lock_t		sk_lock;
+	atomic64_t		sk_cookie;
+#if defined(CONFIG_CGROUPS) && defined(CONFIG_BPF_SYSCALL) && defined(CONFIG_INET)
+	struct cgroup		*sk_bpf_cgroup;
+#endif
 	struct sk_buff_head	sk_receive_queue;
 	/*
 	 * The backlog queue is special, it is always used with
@@ -358,12 +362,17 @@ struct sock {
 	int			sk_sndbuf;
 	struct sk_buff_head	sk_write_queue;
 	kmemcheck_bitfield_begin(flags);
-	unsigned int		sk_shutdown  : 2,
-				sk_no_check  : 2,
-				sk_userlocks : 4,
-				sk_protocol  : 8,
+	union {
+		struct {
+			unsigned int	sk_shutdown  : 2,
+					sk_no_check  : 2,
+					sk_userlocks : 4,
+					sk_protocol  : 8,
 #define SK_PROTOCOL_MAX U8_MAX
-				sk_type      : 16;
+					sk_type      : 16;
+		};
+		u32 __sk_flags_offset;
+	};
 	kmemcheck_bitfield_end(flags);
 	int			sk_wmem_queued;
 	gfp_t			sk_allocation;
@@ -1629,35 +1638,6 @@ extern void sk_common_release(struct sock *sk);
 /* Initialise core socket variables */
 extern void sock_init_data(struct socket *sock, struct sock *sk);
 
-extern void sk_filter_release_rcu(struct rcu_head *rcu);
-
-/**
- *	sk_filter_release - release a socket filter
- *	@fp: filter to remove
- *
- *	Remove a filter from a socket and release its resources.
- */
-
-static inline void sk_filter_release(struct sk_filter *fp)
-{
-	if (atomic_dec_and_test(&fp->refcnt))
-		call_rcu(&fp->rcu, sk_filter_release_rcu);
-}
-
-static inline void sk_filter_uncharge(struct sock *sk, struct sk_filter *fp)
-{
-	unsigned int size = sk_filter_len(fp);
-
-	atomic_sub(size, &sk->sk_omem_alloc);
-	sk_filter_release(fp);
-}
-
-static inline void sk_filter_charge(struct sock *sk, struct sk_filter *fp)
-{
-	atomic_inc(&fp->refcnt);
-	atomic_add(sk_filter_len(fp), &sk->sk_omem_alloc);
-}
-
 /*
  * Socket reference counting postulates.
  *
@@ -1746,6 +1726,7 @@ static inline void sock_graft(struct sock *sk, struct socket *parent)
 }
 
 extern kuid_t sock_i_uid(struct sock *sk);
+u64 sock_gen_cookie(struct sock *sk);
 extern unsigned long sock_i_ino(struct sock *sk);
 
 static inline struct dst_entry *

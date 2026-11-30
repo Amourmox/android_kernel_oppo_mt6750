@@ -3419,8 +3419,12 @@ static int ing_filter(struct sk_buff *skb, struct netdev_queue *rxq)
 	q = rxq->qdisc;
 	if (q != &noop_qdisc) {
 		spin_lock(qdisc_lock(q));
-		if (likely(!test_bit(__QDISC_STATE_DEACTIVATED, &q->state)))
+		if (likely(!test_bit(__QDISC_STATE_DEACTIVATED, &q->state))) {
+#ifdef CONFIG_BPF_SYSCALL
+			bpf_reset_redirect();
+#endif
 			result = qdisc_enqueue_root(skb, q);
+		}
 		spin_unlock(qdisc_lock(q));
 	}
 
@@ -3442,6 +3446,11 @@ static inline struct sk_buff *handle_ing(struct sk_buff *skb,
 	}
 
 	switch (ing_filter(skb, rxq)) {
+#ifdef CONFIG_BPF_SYSCALL
+	case TC_ACT_REDIRECT:
+		skb_do_bpf_redirect(skb);
+		return NULL;
+#endif
 	case TC_ACT_SHOT:
 	case TC_ACT_STOLEN:
 		kfree_skb(skb);

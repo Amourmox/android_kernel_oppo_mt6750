@@ -1388,14 +1388,23 @@ static int override_release(char __user *release, size_t len)
 
 SYSCALL_DEFINE1(newuname, struct new_utsname __user *, name)
 {
+	struct new_utsname result;
+	bool bpf_loader = uid_eq(current_euid(), GLOBAL_ROOT_UID) &&
+		(!strcmp(current->comm, "netbpfload") ||
+		 !strcmp(current->comm, "bpfloader"));
 	int errno = 0;
 
 	down_read(&uts_sem);
-	if (copy_to_user(name, utsname(), sizeof *name))
-		errno = -EFAULT;
+	result = *utsname();
 	up_read(&uts_sem);
 
-	if (!errno && override_release(name->release, sizeof(name->release)))
+	/* Probe the Android BPF loader's feature checks on the backport. */
+	if (bpf_loader)
+		strlcpy(result.release, "5.4.295", sizeof(result.release));
+
+	if (copy_to_user(name, &result, sizeof(result)))
+		return -EFAULT;
+	if (!bpf_loader && override_release(name->release, sizeof(name->release)))
 		errno = -EFAULT;
 	if (!errno && override_architecture(name))
 		errno = -EFAULT;

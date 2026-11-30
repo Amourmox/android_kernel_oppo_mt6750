@@ -3955,8 +3955,9 @@ int vfs_rename(struct inode *old_dir, struct dentry *old_dentry,
 }
 EXPORT_SYMBOL(vfs_rename);
 
-SYSCALL_DEFINE4(renameat, int, olddfd, const char __user *, oldname,
-		int, newdfd, const char __user *, newname)
+static int do_renameat(int olddfd, const char __user *oldname,
+		       int newdfd, const char __user *newname,
+		       unsigned int flags)
 {
 	struct dentry *old_dir, *new_dir;
 	struct dentry *old_dentry, *new_dentry;
@@ -3967,6 +3968,10 @@ SYSCALL_DEFINE4(renameat, int, olddfd, const char __user *, oldname,
 	unsigned int lookup_flags = 0;
 	bool should_retry = false;
 	int error;
+
+	if (flags & ~RENAME_NOREPLACE)
+		return -EINVAL;
+
 retry:
 	from = user_path_parent(olddfd, oldname, &oldnd, lookup_flags);
 	if (IS_ERR(from)) {
@@ -3982,6 +3987,11 @@ retry:
 
 	error = -EXDEV;
 	if (oldnd.path.mnt != newnd.path.mnt)
+		goto exit2;
+
+	error = -EINVAL;
+	if (flags && !(oldnd.path.mnt->mnt_sb->s_type->fs_flags &
+		       FS_RENAME_NOREPLACE))
 		goto exit2;
 
 	old_dir = oldnd.path.dentry;
@@ -4027,6 +4037,10 @@ retry:
 	error = PTR_ERR(new_dentry);
 	if (IS_ERR(new_dentry))
 		goto exit4;
+	/* The rename lock holds both directories through the VFS rename. */
+	error = -EEXIST;
+	if (flags && new_dentry->d_inode)
+		goto exit5;
 	/* target should not be an ancestor of source */
 	error = -ENOTEMPTY;
 	if (new_dentry == trap)
@@ -4060,6 +4074,18 @@ exit1:
 	}
 exit:
 	return error;
+}
+
+SYSCALL_DEFINE4(renameat, int, olddfd, const char __user *, oldname,
+		int, newdfd, const char __user *, newname)
+{
+	return do_renameat(olddfd, oldname, newdfd, newname, 0);
+}
+
+SYSCALL_DEFINE5(renameat2, int, olddfd, const char __user *, oldname,
+		int, newdfd, const char __user *, newname, unsigned int, flags)
+{
+	return do_renameat(olddfd, oldname, newdfd, newname, flags);
 }
 
 SYSCALL_DEFINE2(rename, const char __user *, oldname, const char __user *, newname)

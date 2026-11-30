@@ -785,10 +785,16 @@ __SYSCALL(__NR_finit_module, sys_finit_module)
 __SYSCALL(380, sys_ni_syscall)
 /* #define __NR_sched_getattr 381 */
 __SYSCALL(381, sys_ni_syscall)
-/* #define __NR_renameat2 382 */
-__SYSCALL(382, sys_ni_syscall)
+#define __NR_renameat2 382
+__SYSCALL(__NR_renameat2, sys_renameat2)
 #define __NR_seccomp 383
 __SYSCALL(__NR_seccomp, sys_seccomp)
-__SYSCALL(384, sys_ni_syscall)
+#define __NR_getrandom 384
+__SYSCALL(__NR_getrandom, sys_getrandom)
 #define __NR_memfd_create 385
 __SYSCALL(__NR_memfd_create, sys_memfd_create)
+#define __NR_bpf 386
+__SYSCALL(__NR_bpf, sys_bpf)
+
+#define __NR_epoll_pwait2 441
+__SYSCALL(__NR_epoll_pwait2, compat_sys_epoll_pwait2)

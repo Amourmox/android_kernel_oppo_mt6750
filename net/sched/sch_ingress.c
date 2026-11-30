@@ -69,6 +69,8 @@ static int ingress_enqueue(struct sk_buff *skb, struct Qdisc *sch)
 		result = TC_ACT_SHOT;
 		sch->qstats.drops++;
 		break;
+	case TC_ACT_REDIRECT:
+		break;
 	case TC_ACT_STOLEN:
 	case TC_ACT_QUEUED:
 		result = TC_ACT_STOLEN;

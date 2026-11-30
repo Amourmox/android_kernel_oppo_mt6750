@@ -21,6 +21,13 @@ void arch_reset(char mode, const char *cmd)
 	res = get_wd_api(&wd_api);
 	pr_warn("arch_reset: cmd = %s\n", cmd ? : "NULL");
 
+	/* Return failed Android bring-up attempts to the recovery console. */
+	if (cmd && (!strcmp(cmd, "bpfloader-failed") ||
+		    !strcmp(cmd, "netbpfload-missing"))) {
+		pr_warn("arch_reset: sending BPF startup failure to recovery\n");
+		cmd = "recovery";
+	}
+
 	if (cmd && !strcmp(cmd, "charger")) {
 		/* do nothing */
 	} else if (cmd && !strcmp(cmd, "recovery")) {

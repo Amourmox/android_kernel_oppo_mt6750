@@ -104,8 +104,19 @@ compat_sys_fallocate_wrapper:
 	b	sys_fallocate
 ENDPROC(compat_sys_fallocate_wrapper)
 
+/* Keep holes reserved as the compat table gains newer syscall numbers. */
+	.macro compat_syscall_slot number, handler
+	.if (. - compat_sys_call_table) > (\number * 8)
+	.error "compat syscall numbers must be in increasing order"
+	.endif
+	.rept \number - ((. - compat_sys_call_table) / 8)
+	.quad sys_ni_syscall
+	.endr
+	.quad \handler
+	.endm
+
 #undef __SYSCALL
-#define __SYSCALL(x, y)		.quad	y	// x
+#define __SYSCALL(x, y)		compat_syscall_slot x, y
 
 /*
  * The system calls table must be 4KB aligned.

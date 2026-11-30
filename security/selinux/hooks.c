@@ -1184,10 +1184,8 @@ static inline u16 socket_type_to_security_class(int family, int type, int protoc
 	return SECCLASS_SOCKET;
 }
 
-#ifdef CONFIG_PROC_FS
-static int selinux_proc_get_sid(struct dentry *dentry,
-				u16 tclass,
-				u32 *sid)
+static int selinux_genfs_get_sid(struct dentry *dentry, const char *fstype,
+				bool proc, u16 tclass, u32 *sid)
 {
 	int rc;
 	char *buffer, *path;
@@ -1203,23 +1201,15 @@ static int selinux_proc_get_sid(struct dentry *dentry,
 		/* each process gets a /proc/PID/ entry. Strip off the
 		 * PID part to get a valid selinux labeling.
 		 * e.g. /proc/1/net/rpc/nfs -> /net/rpc/nfs */
-		while (path[1] >= '0' && path[1] <= '9') {
+		while (proc && path[1] >= '0' && path[1] <= '9') {
 			path[1] = '/';
 			path++;
 		}
-		rc = security_genfs_sid("proc", path, tclass, sid);
+		rc = security_genfs_sid(fstype, path, tclass, sid);
 	}
 	free_page((unsigned long)buffer);
 	return rc;
 }
-#else
-static int selinux_proc_get_sid(struct dentry *dentry,
-				u16 tclass,
-				u32 *sid)
-{
-	return -EINVAL;
-}
-#endif
 
 /* The inode's security attributes must be initialized before first use. */
 static int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dentry)
@@ -1374,9 +1364,11 @@ static int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dent
 		/* Default to the fs superblock SID. */
 		isec->sid = sbsec->sid;
 
-		if ((sbsec->flags & SE_SBPROC) && !S_ISLNK(inode->i_mode)) {
+		if (((sbsec->flags & SE_SBPROC) && !S_ISLNK(inode->i_mode)) ||
+		    (sbsec->behavior == SECURITY_FS_USE_GENFS &&
+		     !strcmp(inode->i_sb->s_type->name, "bpf"))) {
 			/* We must have a dentry to determine the label on
-			 * procfs inodes */
+			 * procfs and bpffs inodes */
 			if (opt_dentry)
 				/* Called from d_instantiate or
 				 * d_splice_alias. */
@@ -1397,7 +1389,9 @@ static int inode_doinit_with_dentry(struct inode *inode, struct dentry *opt_dent
 			if (!dentry)
 				goto out_unlock;
 			isec->sclass = inode_mode_to_security_class(inode->i_mode);
-			rc = selinux_proc_get_sid(dentry, isec->sclass, &sid);
+			rc = selinux_genfs_get_sid(dentry,
+					inode->i_sb->s_type->name,
+					sbsec->flags & SE_SBPROC, isec->sclass, &sid);
 			dput(dentry);
 			if (rc)
 				goto out_unlock;
@@ -3335,6 +3329,9 @@ static int selinux_file_fcntl(struct file *file, unsigned int cmd,
 	case F_GETLK:
 	case F_SETLK:
 	case F_SETLKW:
+	case F_OFD_GETLK:
+	case F_OFD_SETLK:
+	case F_OFD_SETLKW:
 #if BITS_PER_LONG == 32
 	case F_GETLK64:
 	case F_SETLK64:

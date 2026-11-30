@@ -91,6 +91,7 @@
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
+#include <linux/bpf-cgroup.h>
 #include <linux/capability.h>
 #include <linux/errno.h>
 #include <linux/types.h>
@@ -973,6 +974,23 @@ void cred_to_ucred(struct pid *pid, const struct cred *cred,
 }
 EXPORT_SYMBOL_GPL(cred_to_ucred);
 
+u64 sock_gen_cookie(struct sock *sk)
+{
+	static atomic64_t next_cookie = ATOMIC64_INIT(0);
+	u64 cookie, new_cookie;
+
+	cookie = atomic64_read(&sk->sk_cookie);
+	while (!cookie) {
+		new_cookie = atomic64_inc_return(&next_cookie);
+		if (!new_cookie)
+			continue;
+		cookie = atomic64_cmpxchg(&sk->sk_cookie, 0, new_cookie);
+		if (!cookie)
+			return new_cookie;
+	}
+	return cookie;
+}
+
 int sock_getsockopt(struct socket *sock, int level, int optname,
 		    char __user *optval, int __user *optlen)
 {
@@ -980,6 +998,7 @@ int sock_getsockopt(struct socket *sock, int level, int optname,
 
 	union {
 		int val;
+		u64 cookie;
 		struct linger ling;
 		struct timeval tm;
 	} v;
@@ -1037,6 +1056,13 @@ int sock_getsockopt(struct socket *sock, int level, int optname,
 
 	case SO_DOMAIN:
 		v.val = sk->sk_family;
+		break;
+
+	case SO_COOKIE:
+		if (len < sizeof(v.cookie))
+			return -EINVAL;
+		lv = sizeof(v.cookie);
+		v.cookie = sock_gen_cookie(sk);
 		break;
 
 	case SO_ERROR:
@@ -1379,6 +1405,10 @@ struct sock *sk_alloc(struct net *net, int family, gfp_t priority,
 		sock_net_set(sk, get_net(net));
 		atomic_set(&sk->sk_wmem_alloc, 1);
 
+#if defined(CONFIG_CGROUPS) && defined(CONFIG_BPF_SYSCALL) && defined(CONFIG_INET)
+		if (family == AF_INET || family == AF_INET6)
+			sk->sk_bpf_cgroup = cgroup_bpf_skb_sock_get();
+#endif
 		sock_update_classid(sk);
 		sock_update_netprioidx(sk);
 	}
@@ -1391,6 +1421,9 @@ static void __sk_free(struct sock *sk)
 {
 	struct sk_filter *filter;
 
+#if defined(CONFIG_CGROUPS) && defined(CONFIG_BPF_SYSCALL) && defined(CONFIG_INET)
+	cgroup_bpf_skb_sock_put(sk->sk_bpf_cgroup);
+#endif
 	if (sk->sk_destruct)
 		sk->sk_destruct(sk);
 
@@ -1473,6 +1506,10 @@ struct sock *sk_clone_lock(const struct sock *sk, const gfp_t priority)
 		struct sk_filter *filter;
 
 		sock_copy(newsk, sk);
+#if defined(CONFIG_CGROUPS) && defined(CONFIG_BPF_SYSCALL) && defined(CONFIG_INET)
+		cgroup_bpf_skb_sock_clone(newsk->sk_bpf_cgroup);
+#endif
+		atomic64_set(&newsk->sk_cookie, 0);
 
 		newsk->sk_prot_creator = sk->sk_prot;
 

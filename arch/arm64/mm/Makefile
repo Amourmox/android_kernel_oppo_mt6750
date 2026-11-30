@@ -10,3 +10,5 @@ obj-y				:= dma-mapping.o extable.o fault.o init.o \
 #				   ioremap.o mmap.o pgd.o mmu.o \
 #				   context.o tlb.o proc.o
 #endif
+
+obj-$(CONFIG_BPF_JIT) += pageattr.o

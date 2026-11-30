@@ -374,6 +374,11 @@ extern void __qdisc_calculate_pkt_len(struct sk_buff *skb,
 extern void tcf_destroy(struct tcf_proto *tp);
 extern void tcf_destroy_chain(struct tcf_proto **fl);
 
+#if defined(CONFIG_NET_CLS_ACT) && defined(CONFIG_BPF_SYSCALL)
+void bpf_reset_redirect(void);
+int skb_do_bpf_redirect(struct sk_buff *skb);
+#endif
+
 /* Reset all TX qdiscs greater then index of a device.  */
 static inline void qdisc_reset_all_tx_gt(struct net_device *dev, unsigned int i)
 {

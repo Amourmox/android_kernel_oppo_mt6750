@@ -471,6 +471,7 @@ struct thread_group_cputimer {
 };
 
 #include <linux/rwsem.h>
+#include <linux/cgroup-defs.h>
 struct autogroup;
 
 /*
@@ -2446,11 +2447,12 @@ static inline void unlock_task_sighand(struct task_struct *tsk,
 #ifdef CONFIG_CGROUPS
 static inline void threadgroup_change_begin(struct task_struct *tsk)
 {
-	down_read(&tsk->signal->group_rwsem);
+	might_sleep();
+	cgroup_threadgroup_change_begin(tsk);
 }
 static inline void threadgroup_change_end(struct task_struct *tsk)
 {
-	up_read(&tsk->signal->group_rwsem);
+	cgroup_threadgroup_change_end(tsk);
 }
 
 /**

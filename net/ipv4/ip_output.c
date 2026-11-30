@@ -42,6 +42,7 @@
  *		Hirokazu Takahashi:	sendfile() on UDP works now.
  */
 
+#include <linux/bpf-cgroup.h>
 #include <asm/uaccess.h>
 #include <linux/module.h>
 #include <linux/types.h>
@@ -231,6 +232,10 @@ static int ip_finish_output(struct sk_buff *skb)
 		return dst_output(skb);
 	}
 #endif
+	if (cgroup_bpf_skb_run(skb->sk, skb, BPF_CGROUP_INET_EGRESS)) {
+		kfree_skb(skb);
+		return -EPERM;
+	}
 	if (skb->len > ip_skb_dst_mtu(skb) && !skb_is_gso(skb))
 		return ip_fragment(skb, ip_finish_output2);
 	else

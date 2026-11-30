@@ -172,17 +172,14 @@ struct idletimer_tg *__idletimer_tg_find_by_label(const char *label)
 static ssize_t idletimer_tg_show(struct kobject *kobj, struct attribute *attr,
 				 char *buf)
 {
-	struct idletimer_tg *timer;
-	unsigned long expires = 0;
+	struct idletimer_tg *timer = container_of(attr, struct idletimer_tg,
+						 attr.attr);
+	unsigned long expires;
 	unsigned long now = jiffies;
 
-	mutex_lock(&list_mutex);
-
-	timer =	__idletimer_tg_find_by_label(attr->name);
-	if (timer)
-		expires = timer->timer.expires;
-
-	mutex_unlock(&list_mutex);
+	spin_lock_bh(&timestamp_lock);
+	expires = timer->timer.expires;
+	spin_unlock_bh(&timestamp_lock);
 
 	if (time_after(expires, now))
 		return sprintf(buf, "%u\n",
@@ -281,16 +278,9 @@ static int idletimer_tg_create(struct idletimer_tg_info *info)
 	info->timer->attr.attr.mode = S_IRUGO;
 	info->timer->attr.show = idletimer_tg_show;
 
-	ret = sysfs_create_file(idletimer_tg_kobj, &info->timer->attr.attr);
-	if (ret < 0) {
-		pr_debug("couldn't add file to sysfs");
-		goto out_free_attr;
-	}
-
-	list_add(&info->timer->entry, &idletimer_tg_list);
-
 	setup_timer(&info->timer->timer, idletimer_tg_expired,
 		    (unsigned long) info->timer);
+	INIT_WORK(&info->timer->work, idletimer_tg_work);
 	info->timer->refcnt = 1;
 	info->timer->send_nl_msg = (info->send_nl_msg == 0) ? false : true;
 	info->timer->active = true;
@@ -301,6 +291,14 @@ static int idletimer_tg_create(struct idletimer_tg_info *info)
 	info->timer->work_pending = false;
 	get_monotonic_boottime(&info->timer->last_modified_timer);
 
+	ret = sysfs_create_file(idletimer_tg_kobj, &info->timer->attr.attr);
+	if (ret < 0) {
+		pr_debug("couldn't add file to sysfs");
+		goto out_free_attr;
+	}
+
+	list_add(&info->timer->entry, &idletimer_tg_list);
+
 	info->timer->pm_nb.notifier_call = idletimer_resume;
 	ret = register_pm_notifier(&info->timer->pm_nb);
 	if (ret)
@@ -309,8 +307,6 @@ static int idletimer_tg_create(struct idletimer_tg_info *info)
 
 	mod_timer(&info->timer->timer,
 		  msecs_to_jiffies(info->timeout * 1000) + jiffies);
-
-	INIT_WORK(&info->timer->work, idletimer_tg_work);
 
 	return 0;
 
@@ -357,22 +353,10 @@ static unsigned int idletimer_tg_target(struct sk_buff *skb,
 					 const struct xt_action_param *par)
 {
 	const struct idletimer_tg_info *info = par->targinfo;
-	unsigned long now = jiffies;
 
 	pr_debug("resetting timer %s, timeout period %u\n",
 		 info->label, info->timeout);
 
-	BUG_ON(!info->timer);
-
-	info->timer->active = true;
-
-	if (time_before(info->timer->timer.expires, now)) {
-		schedule_work(&info->timer->work);
-		pr_debug("Starting timer %s (Expired, Jiffies): %lu, %lu\n",
-			 info->label, info->timer->timer.expires, now);
-	}
-
-	/* TODO: Avoid modifying timers on each packet */
 	reset_timer(info);
 	return XT_CONTINUE;
 }
@@ -430,9 +414,10 @@ static void idletimer_tg_destroy(const struct xt_tgdtor_param *par)
 		pr_debug("deleting timer %s\n", info->label);
 
 		list_del(&info->timer->entry);
-		del_timer_sync(&info->timer->timer);
-		sysfs_remove_file(idletimer_tg_kobj, &info->timer->attr.attr);
 		unregister_pm_notifier(&info->timer->pm_nb);
+		del_timer_sync(&info->timer->timer);
+		cancel_work_sync(&info->timer->work);
+		sysfs_remove_file(idletimer_tg_kobj, &info->timer->attr.attr);
 		kfree(info->timer->attr.attr.name);
 		kfree(info->timer);
 	} else {
