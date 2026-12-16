@@ -438,6 +438,7 @@ struct synaptics_ts_data {
 	/*******for FW update*******/
 	bool suspended;
 	bool loading_fw;
+	bool capacitive_keys_disabled;
 	char fw_name[TP_FW_NAME_MAX_LEN];
 	char test_limit_name[TP_FW_NAME_MAX_LEN];
 	char fw_id[12];
@@ -1346,7 +1347,47 @@ static void int_state(struct synaptics_ts_data *ts)
 	
 }
 
-static int pre_btn_key = 0; 
+static int pre_btn_key = 0;
+
+static ssize_t capacitive_keys_disabled_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct synaptics_ts_data *ts = dev_get_drvdata(dev);
+	bool disabled;
+
+	mutex_lock(&ts->mutex);
+	disabled = ts->capacitive_keys_disabled;
+	mutex_unlock(&ts->mutex);
+
+	return scnprintf(buf, PAGE_SIZE, "%u\n", disabled);
+}
+
+static ssize_t capacitive_keys_disabled_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct synaptics_ts_data *ts = dev_get_drvdata(dev);
+	bool disabled;
+
+	if (strtobool(buf, &disabled))
+		return -EINVAL;
+
+	mutex_lock(&ts->mutex);
+	if (disabled && !ts->capacitive_keys_disabled && ts->input_dev) {
+		input_report_key(ts->input_dev, KEY_MENU, 0);
+		input_report_key(ts->input_dev, KEY_HOMEPAGE, 0);
+		input_report_key(ts->input_dev, KEY_BACK, 0);
+		input_sync(ts->input_dev);
+		pre_btn_key = 0;
+		atomic_set(&is_key_touch, 0);
+	}
+	ts->capacitive_keys_disabled = disabled;
+	mutex_unlock(&ts->mutex);
+	return count;
+}
+
+static DEVICE_ATTR(capacitive_keys_disabled, 0644,
+		   capacitive_keys_disabled_show, capacitive_keys_disabled_store);
+
 static void int_btn(struct synaptics_ts_data *ts)
 {
 	int ret = -1;
@@ -1381,6 +1422,10 @@ static void int_btn(struct synaptics_ts_data *ts)
 	}
 
 	ret =i2c_smbus_read_byte_data_s3203(ts->client, 0x00);
+	if (ts->capacitive_keys_disabled) {
+		synaptics_rmi4_set_page(ts->client, 0xff, 0);
+		return;
+	}
 	if(ret < 0)
 	{
 		TPD_DEBUG("i2c_smbus_read_byte_data_s3203 failed for button state\n");
@@ -3999,6 +4044,9 @@ static int synaptics_ts_probe(
 	ret = synaptics_enable_interrupt(ts, 1);
 	ts->loading_fw = false;
 	init_synaptics_proc(ts);
+	ret = device_create_file(&client->dev, &dev_attr_capacitive_keys_disabled);
+	if (ret)
+		dev_warn(&client->dev, "Failed to expose capacitive key control: %d\n", ret);
 	ret = i2c_smbus_write_byte_data_s3203(ts->client, F01_RMI_CMD00, 0x01);
 
 	TPDTM_DMESG("synaptics_ts_probe: ok end \n");
