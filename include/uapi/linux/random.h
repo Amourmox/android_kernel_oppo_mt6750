@@ -47,4 +47,8 @@ struct rnd_state {
 /* Exported functions */
 
 
+/* Flags for getrandom(2). */
+#define GRND_NONBLOCK	0x0001
+#define GRND_RANDOM	0x0002
+
 #endif /* _UAPI_LINUX_RANDOM_H */
