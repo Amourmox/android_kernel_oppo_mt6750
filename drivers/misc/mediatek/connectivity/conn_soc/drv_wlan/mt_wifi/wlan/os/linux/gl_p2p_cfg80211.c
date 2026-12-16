@@ -575,9 +575,6 @@ int mtk_p2p_cfg80211_start_ap(struct wiphy *wiphy, struct net_device *dev, struc
 	PUINT_8 pucBuffer = (PUINT_8) NULL;
 	/* P_IE_SSID_T prSsidIE = (P_IE_SSID_T)NULL; */
 
-	struct wireless_dev *wdev = dev->ieee80211_ptr;
-	struct cfg80211_chan_def *chandef = &wdev->preset_chandef;
-
 	do {
 		if ((wiphy == NULL) || (settings == NULL))
 			break;
@@ -585,13 +582,10 @@ int mtk_p2p_cfg80211_start_ap(struct wiphy *wiphy, struct net_device *dev, struc
 		DBGLOG(P2P, TRACE, "mtk_p2p_cfg80211_start_ap.\n");
 		prGlueInfo = *((P_GLUE_INFO_T *) wiphy_priv(wiphy));
 
-#if 1
-		mtk_p2p_cfg80211_set_channel(wiphy, chandef);
-#else
-		prGlueInfo->prAdapter->rWifiVar.prP2PConnSettings->ucOperatingChnl =
-		    (chandef->chan->center_freq - 2407) / 5;
-		prGlueInfo->prAdapter->rWifiVar.prP2PConnSettings->eBand = BAND_2G4;
-#endif
+		/* cfg80211 updates preset_chandef only after start_ap returns. */
+		i4Rslt = mtk_p2p_cfg80211_set_channel(wiphy, &settings->chandef);
+		if (i4Rslt)
+			break;
 
 		prP2pBcnUpdateMsg = (P_MSG_P2P_BEACON_UPDATE_T) cnmMemAlloc(prGlueInfo->prAdapter,
 									    RAM_TYPE_MSG,

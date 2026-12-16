@@ -314,6 +314,42 @@ static int WIFI_close(struct inode *inode, struct file *file)
 	return 0;
 }
 
+/* Caller holds wr_mtx. */
+static int wifi_power_off(void)
+{
+	struct net_device *netdev;
+	PARAM_CUSTOM_P2P_SET_STRUC_T p2pmode = { 0, 0 };
+
+	if (!powered) {
+		wlan_mode = WLAN_MODE_HALT;
+		return 0;
+	}
+
+	netdev = dev_get_by_name(&init_net, ifname);
+	if (!netdev) {
+		WIFI_ERR_FUNC("Fail to get %s net device\n", ifname);
+	} else {
+		if (pf_set_p2p_mode && pf_set_p2p_mode(netdev, p2pmode) != 0)
+			WIFI_ERR_FUNC("Turn off p2p/ap mode fail\n");
+		dev_put(netdev);
+	}
+
+	powered = 0;
+	if (MTK_WCN_BOOL_FALSE == mtk_wcn_wmt_func_off(WMTDRV_TYPE_WIFI)) {
+		WIFI_ERR_FUNC("WMT turn off WIFI fail!\n");
+		WMT_CHECK_DO_CHIP_RESET();
+		return -EIO;
+	}
+
+	wlan_mode = WLAN_MODE_HALT;
+#if CFG_TC1_FEATURE
+	ifname = WLAN_IFACE_NAME;
+	wlan_if_changed = 0;
+#endif
+	WIFI_INFO_FUNC("WMT turn off WIFI OK!\n");
+	return 0;
+}
+
 ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff_t *f_pos)
 {
 	INT32 retval = -EIO;
@@ -333,46 +369,8 @@ ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff
 		WIFI_INFO_FUNC("WIFI_write %s\n", local);
 
 		if (local[0] == '0') {
-			if (powered == 0) {
-				WIFI_INFO_FUNC("WIFI is already power off!\n");
+			if (!wifi_power_off())
 				retval = count;
-				wlan_mode = WLAN_MODE_HALT;
-				goto done;
-			}
-
-			netdev = dev_get_by_name(&init_net, ifname);
-			if (netdev == NULL) {
-				WIFI_ERR_FUNC("Fail to get %s net device\n", ifname);
-			} else {
-				p2pmode.u4Enable = 0;
-				p2pmode.u4Mode = 0;
-
-				if (pf_set_p2p_mode) {
-					if (pf_set_p2p_mode(netdev, p2pmode) != 0) {
-						WIFI_ERR_FUNC("Turn off p2p/ap mode fail");
-					} else {
-						WIFI_INFO_FUNC("Turn off p2p/ap mode");
-						wlan_mode = WLAN_MODE_HALT;
-					}
-				}
-				dev_put(netdev);
-				netdev = NULL;
-			}
-
-			if (MTK_WCN_BOOL_FALSE == mtk_wcn_wmt_func_off(WMTDRV_TYPE_WIFI)) {
-				WIFI_ERR_FUNC("WMT turn off WIFI fail!\n");
-				WMT_CHECK_DO_CHIP_RESET();
-				powered = 0;
-			} else {
-				WIFI_INFO_FUNC("WMT turn off WIFI OK!\n");
-				powered = 0;
-				retval = count;
-				wlan_mode = WLAN_MODE_HALT;
-#if CFG_TC1_FEATURE
-				ifname = WLAN_IFACE_NAME;
-				wlan_if_changed = 0;
-#endif
-			}
 		} else if (local[0] == '1') {
 			if (powered == 1) {
 				WIFI_INFO_FUNC("WIFI is already power on!\n");
@@ -444,6 +442,14 @@ ssize_t WIFI_write(struct file *filp, const char __user *buf, size_t count, loff
 				break;
 			}
 		} else if (local[0] == 'S' || local[0] == 'P' || local[0] == 'A') {
+#ifdef CONFIG_ARCH_MT6755
+			/* The firmware can beacon but fails to receive authentication
+			 * frames if AP mode inherits the running STA firmware state.
+			 */
+			if (local[0] == 'A' && wlan_mode == WLAN_MODE_STA_P2P &&
+			    wifi_power_off())
+				goto done;
+#endif
 			if (powered == 0) {
 				/* If WIFI is off, turn on WIFI first */
 				if (MTK_WCN_BOOL_FALSE == mtk_wcn_wmt_func_on(WMTDRV_TYPE_WIFI)) {
