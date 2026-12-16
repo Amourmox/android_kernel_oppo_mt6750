@@ -10,6 +10,7 @@
 #include <linux/bitops.h>
 #include <linux/mmc/host.h>
 #include <linux/mmc/sd_misc.h>
+#include <linux/semaphore.h>
 #include <mach/sync_write.h>
 
 #define MSDC_NEW_TUNE
