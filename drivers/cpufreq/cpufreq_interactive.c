@@ -117,6 +117,7 @@ struct cpufreq_interactive_tunables {
 	int boostpulse_duration_val;
 	/* End time of boost pulse in ktime converted to usecs */
 	u64 boostpulse_endtime;
+	u64 boostpulse_max_endtime;
 	bool boosted;
 	/*
 	 * Max additional time to wait in idle, beyond timer_rate, at speeds
@@ -357,6 +358,7 @@ static void cpufreq_interactive_timer(unsigned long data)
 	unsigned int loadadjfreq;
 	unsigned int index;
 	unsigned long flags;
+	bool max_boost;
 
 #ifdef CONFIG_ARCH_MT6755
 	int ppb_idx;
@@ -384,6 +386,7 @@ static void cpufreq_interactive_timer(unsigned long data)
 	loadadjfreq = (unsigned int)cputime_speedadj * 100;
 	cpu_load = loadadjfreq / pcpu->policy->cur;
 	tunables->boosted = tunables->boost_val || now < tunables->boostpulse_endtime;
+	max_boost = now < READ_ONCE(tunables->boostpulse_max_endtime);
 
 #ifdef CONFIG_ARCH_MT6755
 	ppb_idx = mt_cpufreq_get_ppb_state();
@@ -431,7 +434,9 @@ static void cpufreq_interactive_timer(unsigned long data)
 	}
 #endif
 
-	if (cpu_load >= tunables->go_hispeed_load || tunables->boosted) {
+	if (max_boost) {
+		new_freq = pcpu->policy->max;
+	} else if (cpu_load >= tunables->go_hispeed_load || tunables->boosted) {
 		if (pcpu->target_freq < tunables->hispeed_freq) {
 			new_freq = tunables->hispeed_freq;
 		} else {
@@ -447,7 +452,7 @@ static void cpufreq_interactive_timer(unsigned long data)
 			new_freq = tunables->hispeed_freq;
 	}
 
-	if (pcpu->target_freq >= tunables->hispeed_freq &&
+	if (!max_boost && pcpu->target_freq >= tunables->hispeed_freq &&
 	    new_freq > pcpu->target_freq &&
 	    now - pcpu->hispeed_validate_time <
 	    freq_to_above_hispeed_delay(tunables, pcpu->target_freq)) {
@@ -492,7 +497,7 @@ static void cpufreq_interactive_timer(unsigned long data)
 	 * (or the indefinite boost is turned off).
 	 */
 
-	if (!tunables->boosted || new_freq > tunables->hispeed_freq) {
+	if (!max_boost && (!tunables->boosted || new_freq > tunables->hispeed_freq)) {
 		pcpu->floor_freq = new_freq;
 		pcpu->floor_validate_time = now;
 	}
@@ -521,7 +526,7 @@ rearm_if_notmax:
 	 * Already set max speed and don't see a need to change that,
 	 * wait until next idle to re-evaluate, don't need timer.
 	 */
-	if (pcpu->target_freq == pcpu->policy->max)
+	if (!max_boost && pcpu->target_freq == pcpu->policy->max)
 		goto exit;
 
 rearm:
@@ -650,25 +655,30 @@ static int cpufreq_interactive_speedchange_task(void *data)
 	return 0;
 }
 
-static void cpufreq_interactive_boost(struct cpufreq_interactive_tunables *tunables)
+static void cpufreq_interactive_boost(struct cpufreq_interactive_tunables *tunables,
+		bool maximum)
 {
 	int i;
 	int anyboost = 0;
 	unsigned long flags[2];
 	struct cpufreq_interactive_cpuinfo *pcpu;
 
-	tunables->boosted = true;
+	if (!maximum)
+		tunables->boosted = true;
 
 	spin_lock_irqsave(&speedchange_cpumask_lock, flags[0]);
 
 	for_each_online_cpu(i) {
+		unsigned int target_freq;
+
 		pcpu = &per_cpu(cpuinfo, i);
-		if (tunables != pcpu->policy->governor_data)
+		if (!pcpu->policy || tunables != pcpu->policy->governor_data)
 			continue;
 
 		spin_lock_irqsave(&pcpu->target_freq_lock, flags[1]);
-		if (pcpu->target_freq < tunables->hispeed_freq) {
-			pcpu->target_freq = tunables->hispeed_freq;
+		target_freq = maximum ? pcpu->policy->max : tunables->hispeed_freq;
+		if (pcpu->target_freq < target_freq) {
+			pcpu->target_freq = target_freq;
 			cpumask_set_cpu(i, &speedchange_cpumask);
 			pcpu->hispeed_validate_time =
 				ktime_to_us(ktime_get());
@@ -680,8 +690,10 @@ static void cpufreq_interactive_boost(struct cpufreq_interactive_tunables *tunab
 		 * validated.
 		 */
 
-		pcpu->floor_freq = tunables->hispeed_freq;
-		pcpu->floor_validate_time = ktime_to_us(ktime_get());
+		if (!maximum) {
+			pcpu->floor_freq = target_freq;
+			pcpu->floor_validate_time = ktime_to_us(ktime_get());
+		}
 		spin_unlock_irqrestore(&pcpu->target_freq_lock, flags[1]);
 	}
 
@@ -988,7 +1000,7 @@ static ssize_t store_boost(struct cpufreq_interactive_tunables *tunables,
 	if (tunables->boost_val) {
 		trace_cpufreq_interactive_boost("on");
 		if (!tunables->boosted)
-			cpufreq_interactive_boost(tunables);
+			cpufreq_interactive_boost(tunables, false);
 	} else {
 		tunables->boostpulse_endtime = ktime_to_us(ktime_get());
 		trace_cpufreq_interactive_unboost("off");
@@ -1011,7 +1023,21 @@ static ssize_t store_boostpulse(struct cpufreq_interactive_tunables *tunables,
 		tunables->boostpulse_duration_val;
 	trace_cpufreq_interactive_boost("pulse");
 	if (!tunables->boosted)
-		cpufreq_interactive_boost(tunables);
+		cpufreq_interactive_boost(tunables, false);
+	return count;
+}
+
+static ssize_t store_boostpulse_max(struct cpufreq_interactive_tunables *tunables,
+				const char *buf, size_t count)
+{
+	if (!sysfs_streq(buf, "1"))
+		return -EINVAL;
+
+	/* Cover a short run of display frames and allow a crashed client to expire. */
+	WRITE_ONCE(tunables->boostpulse_max_endtime,
+			ktime_to_us(ktime_get()) + 120 * USEC_PER_MSEC);
+	trace_cpufreq_interactive_boost("display");
+	cpufreq_interactive_boost(tunables, true);
 	return count;
 }
 
@@ -1099,6 +1125,7 @@ show_store_gov_pol_sys(timer_rate);
 show_store_gov_pol_sys(timer_slack);
 show_store_gov_pol_sys(boost);
 store_gov_pol_sys(boostpulse);
+store_gov_pol_sys(boostpulse_max);
 show_store_gov_pol_sys(boostpulse_duration);
 show_store_gov_pol_sys(io_is_busy);
 
@@ -1131,6 +1158,12 @@ static struct global_attr boostpulse_gov_sys =
 static struct freq_attr boostpulse_gov_pol =
 	__ATTR(boostpulse, 0200, NULL, store_boostpulse_gov_pol);
 
+static struct global_attr boostpulse_max_gov_sys =
+	__ATTR(boostpulse_max, 0200, NULL, store_boostpulse_max_gov_sys);
+
+static struct freq_attr boostpulse_max_gov_pol =
+	__ATTR(boostpulse_max, 0200, NULL, store_boostpulse_max_gov_pol);
+
 /* One Governor instance for entire system */
 static struct attribute *interactive_attributes_gov_sys[] = {
 	&target_loads_gov_sys.attr,
@@ -1142,6 +1175,7 @@ static struct attribute *interactive_attributes_gov_sys[] = {
 	&timer_slack_gov_sys.attr,
 	&boost_gov_sys.attr,
 	&boostpulse_gov_sys.attr,
+	&boostpulse_max_gov_sys.attr,
 	&boostpulse_duration_gov_sys.attr,
 	&io_is_busy_gov_sys.attr,
 	NULL,
@@ -1163,6 +1197,7 @@ static struct attribute *interactive_attributes_gov_pol[] = {
 	&timer_slack_gov_pol.attr,
 	&boost_gov_pol.attr,
 	&boostpulse_gov_pol.attr,
+	&boostpulse_max_gov_pol.attr,
 	&boostpulse_duration_gov_pol.attr,
 	&io_is_busy_gov_pol.attr,
 	NULL,
