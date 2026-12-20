@@ -45,17 +45,34 @@ jobs:
           make O=out oppo6750_15127_debug_defconfig
           make -j"$(nproc --all)" O=out
 
-      - name: Pack artifact
+      - name: Verify kernel image
         run: |
-          mkdir -p dist
-          [ -f out/arch/arm64/boot/Image.gz-dtb ] && cp out/arch/arm64/boot/Image.gz-dtb dist/
-          [ -f out/arch/arm64/boot/Image.gz ] && cp out/arch/arm64/boot/Image.gz dist/
-          [ -f out/arch/arm64/boot/Image ] && cp out/arch/arm64/boot/Image dist/
-          cp out/.config dist/config.used
-          echo "Built from $(git rev-parse --short HEAD)" > dist/build-info.txt
+          test -f out/arch/arm64/boot/Image.gz-dtb || { echo "Image.gz-dtb not found"; exit 1; }
+          ls -lh out/arch/arm64/boot/Image.gz-dtb
 
-      - name: Upload
+      - name: Build AnyKernel3 flashable package
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git AnyKernel3
+          cd AnyKernel3
+          rm -rf .git
+
+          # only the dtb-carrying kernel is needed
+          cp ../out/arch/arm64/boot/Image.gz-dtb ./Image.gz-dtb
+
+          # write anykernel.sh (BLOCK and all partition vars are UPPERCASE)
+          echo 'cHJvcGVydGllcygpIHsgJwprZXJuZWwuc3RyaW5nPUEzN00gS2VybmVsIChMaW5lYWdlT1MgMTguMSkKZG8uZGV2aWNlY2hlY2s9MApkby5tb2R1bGVzPTAKZG8uc3lzdGVtbGVzcz0xCmRvLmNsZWFudXA9MQpkby5jbGVhbnVwb25hYm9ydD0wCmRldmljZS5uYW1lMT0Kc3VwcG9ydGVkLnZlcnNpb25zPQpzdXBwb3J0ZWQucGF0Y2hsZXZlbHM9CnN1cHBvcnRlZC52ZW5kb3JwYXRjaGxldmVscz0KJzsgfQoKQkxPQ0s9Ym9vdDsKSVNfU0xPVF9ERVZJQ0U9MDsKUkFNRElTS19DT01QUkVTU0lPTj1hdXRvOwpQQVRDSF9WQk1FVEFfRkxBRz1hdXRvOwoKLiB0b29scy9hazMtY29yZS5zaDsKCmR1bXBfYm9vdDsKCndyaXRlX2Jvb3Q7Cg==' | base64 -d > anykernel.sh
+
+          # sanity check: generated script must use uppercase BLOCK
+          grep -q '^BLOCK=' anykernel.sh || { echo "BLOCK var missing"; exit 1; }
+
+          # TWRP needs these executable
+          chmod +x META-INF/com/google/android/update-binary 2>/dev/null || true
+          chmod -R +x tools 2>/dev/null || true
+          cd ..
+
+      - name: Upload flashable zip
         uses: actions/upload-artifact@v4
         with:
-          name: oppo6750_15127-kernel
-          path: dist/*
+          name: A37M-AnyKernel3
+          path: AnyKernel3/*
+          if-no-files-found: error
