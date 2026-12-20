@@ -830,7 +830,8 @@ long compat_ion_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
 		return filp->f_op->unlocked_ioctl(filp, cmd,
 						(unsigned long)compat_ptr(arg));
 	default: {
-                IONMSG("compat_ion_ioctl : No such command!! 0x%x\n", cmd);
+		/* A37M: demote per-call error flood from sensor HAL to debug level */
+		pr_debug("compat_ion_ioctl : No such command!! 0x%x\n", cmd);
 		return -ENOIOCTLCMD;
         }
 	}

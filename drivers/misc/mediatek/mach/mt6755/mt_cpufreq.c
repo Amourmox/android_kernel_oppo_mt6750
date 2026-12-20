@@ -129,9 +129,9 @@ ktime_t max[NR_SET_V_F];
 #define CPU_DVFS_FREQ7_LL    (156000)	/* KHz */
 
 /* for DVFS OPP table L/FY */
-#define CPU_DVFS_FREQ0_L    (1508000)	/* KHz */
-#define CPU_DVFS_FREQ1_L    (1430000)	/* KHz */
-#define CPU_DVFS_FREQ2_L    (1352000)	/* KHz */
+#define CPU_DVFS_FREQ0_L    (1807000)	/* KHz */ /* A37M OC: was 1508000 */
+#define CPU_DVFS_FREQ1_L    (1651000)	/* KHz */ /* A37M OC: was 1430000 */
+#define CPU_DVFS_FREQ2_L    (1495000)	/* KHz */ /* A37M OC: was 1352000 */
 #define CPU_DVFS_FREQ3_L    (1196000)	/* KHz */
 #define CPU_DVFS_FREQ4_L    (1027000)	/* KHz */
 #define CPU_DVFS_FREQ5_L    (871000)	/* KHz */
