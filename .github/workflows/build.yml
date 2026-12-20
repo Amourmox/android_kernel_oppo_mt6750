@@ -5,7 +5,7 @@ on:
   push:
     branches: [ lineage-18.1 ]
     paths:
-      - 'arch/arm64/configs/oppo6750_15127_defconfig'
+      - 'arch/arm64/configs/oppo6750_15127_debug_defconfig'
       - '.github/workflows/build.yml'
       - 'arch/**'
       - 'drivers/**'
@@ -42,7 +42,7 @@ jobs:
           CROSS_COMPILE: aarch64-linux-android-
         run: |
           mkdir -p out
-          make O=out oppo6750_15127_defconfig
+          make O=out oppo6750_15127_debug_defconfig
           make -j"$(nproc --all)" O=out
 
       - name: Pack artifact
