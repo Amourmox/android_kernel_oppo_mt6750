@@ -1,0 +1,61 @@
+name: Build A37M Kernel (oppo6750_15127)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ lineage-18.1 ]
+    paths:
+      - 'arch/arm64/configs/oppo6750_15127_defconfig'
+      - '.github/workflows/build.yml'
+      - 'arch/**'
+      - 'drivers/**'
+      - 'fs/**'
+      - 'kernel/**'
+      - 'mm/**'
+      - 'net/**'
+      - 'security/**'
+      - 'sound/**'
+      - 'include/**'
+      - 'Makefile'
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libncurses5-dev libssl-dev lz4 python3 unzip xz-utils zip
+
+      - name: Prepare toolchain (aarch64-linux-android-4.9)
+        run: |
+          git clone --depth=1 https://github.com/LineageOS/android_prebuilts_gcc_linux-x86_aarch64_aarch64-linux-android-4.9.git toolchain
+          echo "$GITHUB_WORKSPACE/toolchain/bin" >> $GITHUB_PATH
+
+      - name: Build
+        env:
+          ARCH: arm64
+          SUBARCH: arm64
+          CROSS_COMPILE: aarch64-linux-android-
+        run: |
+          mkdir -p out
+          make O=out oppo6750_15127_defconfig
+          make -j"$(nproc --all)" O=out
+
+      - name: Pack artifact
+        run: |
+          mkdir -p dist
+          [ -f out/arch/arm64/boot/Image.gz-dtb ] && cp out/arch/arm64/boot/Image.gz-dtb dist/
+          [ -f out/arch/arm64/boot/Image.gz ] && cp out/arch/arm64/boot/Image.gz dist/
+          [ -f out/arch/arm64/boot/Image ] && cp out/arch/arm64/boot/Image dist/
+          cp out/.config dist/config.used
+          echo "Built from $(git rev-parse --short HEAD)" > dist/build-info.txt
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: oppo6750_15127-kernel
+          path: dist/*
