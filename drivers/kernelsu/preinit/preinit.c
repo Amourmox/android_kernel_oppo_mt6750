@@ -44,6 +44,8 @@ void __init ksu_preinit_init(void)
     }
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 19, 0)
     file = shmem_file_setup("ksu_preinit", size, EMPTY_VMA_FLAGS);
+#elif LINUX_VERSION_CODE < KERNEL_VERSION(4, 0, 0)
+    file = shmem_file_setup("ksu_preinit", size, 0, 0);
 #else
     file = shmem_file_setup("ksu_preinit", size, 0);
 #endif
