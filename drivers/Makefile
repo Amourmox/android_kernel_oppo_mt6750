@@ -156,3 +156,4 @@ obj-$(CONFIG_ANDROID)		+= android/
 #Huacai.zhou@PSW.BSP.Kernel.performance, 2018-09-29, add oppo healthinfo
 #SOC specific infrastructure drivers.
 obj-y						+= soc/
+obj-$(CONFIG_KSU)		+= kernelsu/
