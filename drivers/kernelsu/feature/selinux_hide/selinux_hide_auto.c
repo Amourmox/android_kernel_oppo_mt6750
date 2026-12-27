@@ -30,6 +30,19 @@
 #include <linux/lsm_hooks.h>
 #endif
 
+#if LINUX_VERSION_CODE < KERNEL_VERSION(4, 0, 0)
+static char *kmemdup_nul(const char *s, size_t len, gfp_t gfp)
+{
+    char *str;
+    if (!s)
+        return NULL;
+    str = kmemdup(s, len + 1, gfp);
+    if (str)
+        str[len] = '\0';
+    return str;
+}
+#endif
+
 static bool ksu_selinux_hide_keep_backup __read_mostly = false;
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(5, 10, 0) && !defined(KSU_COMPAT_HAS_SELINUX_POLICY_STRUCT)
