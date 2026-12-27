@@ -1,9 +1,3 @@
-#ifdef CONFIG_KSU_MANUAL_HOOK
-__attribute__((hot))
-extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user,
-        int *mode, int *flags);
-#endif
-
 /*
  *  linux/fs/open.c
  *
@@ -39,6 +33,13 @@ extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user,
 #include <linux/compat.h>
 
 #include "internal.h"
+
+#ifdef CONFIG_KSU_MANUAL_HOOK
+__attribute__((hot))
+extern int ksu_handle_faccessat(int *dfd, const char __user **filename_user,
+        int *mode, int *flags);
+#endif
+
 
 int do_truncate2(struct vfsmount *mnt, struct dentry *dentry, loff_t length,
 		unsigned int time_attrs, struct file *filp)
